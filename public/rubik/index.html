@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14171c">
+<title>Giải Rubik bằng camera</title>
+<meta name="claude:search" content="Ứng dụng giải Rubik 3x3 bằng camera. Giơ từng mặt cube để app tự nhận màu, rồi xoay theo mũi tên bám trên hình camera cho tới khi giải xong. Có chế độ nhập màu bằng tay. Rubik's cube solver with live camera guidance.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div id="stage">
+    <div id="view">
+      <video id="video" playsinline muted autoplay></video>
+      <svg id="overlay" aria-hidden="true"></svg>
+    </div>
+    <div id="edgeTop" class="edge"></div>
+    <div id="edgeBottom" class="edge"></div>
+    <button id="switchCam" class="small" hidden>Đổi camera</button>
+  </div>
+
+  <section id="panel">
+    <div id="start">
+      <h1>Giải Rubik bằng camera</h1>
+      <p>Giơ từng mặt cube trước camera, app tự nhận màu. Sau đó xoay theo mũi tên bám trên cube. Nên dựng điện thoại lên giá để rảnh hai tay.</p>
+      <p class="muted">Hình ảnh chỉ xử lý trên máy bạn, không gửi đi đâu.</p>
+      <p id="camError" class="error" role="alert"></p>
+      <div class="row">
+        <button id="openCam" class="main">Bật camera</button>
+        <button id="manual">Nhập màu bằng tay</button>
+      </div>
+    </div>
+
+    <div id="scan" hidden>
+      <p id="scanCount" class="muted"></p>
+      <h2 id="scanTitle"></h2>
+      <p id="scanHint"></p>
+      <p id="scanStatus" role="status"></p>
+      <div class="row">
+        <button id="capture">Không tự nhận? Đặt cube vào khung giữa rồi chụp</button>
+        <button id="scanBack">Lùi lại</button>
+      </div>
+    </div>
+
+    <div id="review" hidden>
+      <h2>Kiểm tra màu</h2>
+      <p>Chọn màu đúng, rồi chạm vào ô bị sai.</p>
+      <div id="palette" class="row"></div>
+      <div id="net"></div>
+      <p id="reviewError" class="error" role="alert"></p>
+      <div class="row">
+        <button id="solve" class="main">Giải</button>
+        <button id="rescan">Quét lại từ đầu</button>
+      </div>
+    </div>
+
+    <div id="guide" hidden>
+      <div class="split">
+        <div>
+          <p id="stepCount" class="muted"></p>
+          <h2 id="stepText" aria-live="polite"></h2>
+        </div>
+        <figure><div id="target" class="face"></div><figcaption>Sau bước này</figcaption></figure>
+      </div>
+      <p id="stepStatus" role="status"></p>
+      <div class="row">
+        <button id="next" class="main">Đã xoay xong</button>
+        <button id="prev">Lùi một bước</button>
+        <button id="restart">Quét lại</button>
+      </div>
+    </div>
+
+    <div id="done" hidden>
+      <h2>Xong rồi!</h2>
+      <p>Cube của bạn đã về đủ 6 mặt màu.</p>
+      <div class="row"><button id="again" class="main">Giải cube khác</button></div>
+    </div>
+  </section>
+</main>
+<script src="vendor/cube.js"></script>
+<script src="vendor/solve.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
