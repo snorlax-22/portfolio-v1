@@ -66,7 +66,7 @@
   }
 
   function cameraMessage(e) {
-    if (e.name === 'NotAllowedError') return 'Bạn chưa cho phép dùng camera. Hãy bật quyền camera cho trang này rồi thử lại.';
+    if (e.name === 'NotAllowedError') return 'Không dùng được camera. Nếu đang mở trong app Claude, hãy chép link và dán vào Safari hoặc Chrome. Nếu đã ở trong trình duyệt, hãy cho phép trang này dùng camera rồi thử lại.';
     if (e.name === 'NotFoundError') return 'Không tìm thấy camera trên máy này.';
     if (e.name === 'NotReadableError') return 'Camera đang bị ứng dụng khác sử dụng. Hãy đóng ứng dụng đó rồi thử lại.';
     return e.message;
