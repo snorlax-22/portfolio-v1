@@ -105,9 +105,9 @@
   }
 
   // Tìm cube, cập nhật khung bám theo. Trả về kết quả của khung hình này hoặc null.
-  function look(expected) {
+  function look(centre, expected) {
     var img = grab(), now = Date.now();
-    var hit = img && C.locate(img.data, img.w, img.h, expected);
+    var hit = img && C.locate(img.data, img.w, img.h, expected, centre);
     if (hit) {
       var toStage = function (a) { return [a[0] / img.shrink, a[1] / img.shrink]; };
       var next = { o: toStage(hit.o), u: toStage(hit.u), v: toStage(hit.v) };
@@ -213,7 +213,7 @@
   function centreOf(hit) { return hit.whiteCentre ? 'B' : C.nearest(hit.labs[4], refs); }
 
   function trackScan() {
-    var hit = look(), want = SCANS[scanIndex].f;
+    var want = SCANS[scanIndex].f, hit = look(want);
     if (!hit) {
       if (!pose) { still = null; setScanStatus('Đang tìm cube… Đưa cube lại gần, đừng để ngón tay che ô màu.'); }
       return;
@@ -367,7 +367,7 @@
     var before = front(states[step]), after = front(states[step + 1]), move = moves[step];
     // Xoay nửa chừng (nước 2 lần) hoặc xoay ngược chiều.
     var turned = front(Cube.fromString(states[step]).move(move[1] === '2' ? move[0] : C.inverse(move)).asString());
-    var hit = look([before, after, turned]);
+    var hit = look('F', [before, after, turned]);
     if (before === after) return; // camera không phân biệt được, chờ bấm nút
     if (!hit) { matchSince = 0; knownSince = Date.now(); return; }
     var got = centreOf(hit);

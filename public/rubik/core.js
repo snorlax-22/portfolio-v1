@@ -280,9 +280,50 @@
     return { o: get(0), u: get(1), v: get(2) };
   }
 
+  // Các ô không có nhãn trong cửa sổ 3x3 này có phải nhựa trắng của cube không?
+  // So với viền nhựa quanh các nhãn đã thấy. Trả về độ lệch, Infinity nếu không phải.
+  function blankCost(data, w, h, inside, c0, r0, ux, uy) {
+    var len = Math.hypot(ux, uy), dot = len * 0.05, edge = [], filled = {}, cost = 0, count = 0;
+    var at = function (x, y) { return patch(data, w, h, x, y, dot); };
+    var tone = function (c) { var t = c[0] + c[1] + c[2] + 1; return [c[0] / t, c[1] / t, c[2] / t, t]; };
+    inside.forEach(function (e) {
+      filled[(e.r - r0) * 3 + e.c - c0] = true;
+      [[ux, uy], [-ux, -uy], [-uy, ux], [uy, -ux]].forEach(function (d) {
+        var c = at(e.b.x + d[0] * 0.45, e.b.y + d[1] * 0.45);
+        if (c && !vivid(c[0], c[1], c[2])) edge.push(tone(c));
+      });
+    });
+    if (edge.length < 4) return Infinity;
+    var ref = [0, 1, 2, 3].map(function (k) {
+      return edge.map(function (t) { return t[k]; }).sort(function (a, b) { return a - b; })[edge.length >> 1];
+    });
+    // Gốc lưới: trung bình các nhãn đã thấy, trừ vị trí của chúng.
+    var ox = 0, oy = 0;
+    inside.forEach(function (e) {
+      ox += (e.b.x - e.c * ux + e.r * uy) / inside.length;
+      oy += (e.b.y - e.c * uy - e.r * ux) / inside.length;
+    });
+    for (var i = 0; i < 9; i++) {
+      if (filled[i] || i === 4) continue; // ô giữa có thể in logo
+      var c = i % 3 + c0, q = Math.floor(i / 3) + r0;
+      for (var k = 0; k < 5; k++) {
+        var a = c + (k === 1 ? 0.27 : k === 2 ? -0.27 : 0), b = q + (k === 3 ? 0.27 : k === 4 ? -0.27 : 0);
+        var p = at(ox + a * ux - b * uy, oy + a * uy + b * ux);
+        if (!p || vivid(p[0], p[1], p[2])) return Infinity;
+        var t = tone(p), light = t[3] / ref[3];
+        var tint = Math.hypot(t[0] - ref[0], t[1] - ref[1], t[2] - ref[2]);
+        if (light < 0.62 || light > 1.5 || tint > 0.06) return Infinity;
+        cost += tint * 10 + Math.abs(Math.log(light)); count++;
+      }
+    }
+    return count ? cost / count : 0;
+  }
+
   // expected: các mặt có thể đang thấy khi hướng dẫn xoay. Nhờ biết trước ô nào
   // trắng, vẫn định vị được khi cả một hàng hoặc cột không có nhãn màu.
-  function locate(data, w, h, expected) {
+  // centre: màu tâm đang cần, dùng để chọn khi có nhiều cách đặt lưới.
+  function locate(data, w, h, expected, centre) {
+    var defaults = defaultRefs(), rivals = [];
     var blobs = findStickers(data, w, h), best = null;
     if (blobs.length > 80) blobs = blobs.sort(function (a, b) { return b.a - a.a; }).slice(0, 80);
     blobs.forEach(function (p) {
@@ -313,9 +354,18 @@
             }).length;
             return hits === inside.length && hits === coloured;
           });
-          if (!(inside.length >= 4 && spans) && !(inside.length >= 3 && known)) continue;
+          if (inside.length < 3) continue;
+          var blank = 0;
+          if (!(inside.length >= 4 && spans) && !known) {
+            blank = blankCost(data, w, h, inside, c0, r0, ux, uy);
+            if (blank === Infinity) continue;
+          }
           var err = inside.reduce(function (s, e) { return s + e.e; }, 0) / inside.length;
-          var score = inside.length - err * 3 + (known ? 2 : 0);
+          var score = inside.length - err * 3 + (known ? 2 : 0) - blank * 3;
+          var mid = inside.filter(function (e) { return e.c === c0 + 1 && e.r === r0 + 1; })[0];
+          if (centre && (mid ? nearest(toLab(mid.b.rgb), defaults) : 'B') === centre) score += 1;
+          var place = inside[0].b, gx = c0 + 1 - inside[0].c, gy = r0 + 1 - inside[0].r;
+          rivals.push({ score: score, x: place.x + gx * ux - gy * uy, y: place.y + gx * uy + gy * ux });
           if (!best || score > best.score) {
             best = { score: score, a: a, u: [ux, uy], cells: inside.map(function (e) { return { c: e.c - c0 - 1, r: e.r - r0 - 1, b: e.b }; }) };
           }
@@ -324,6 +374,11 @@
     });
     var fit = best && fitGrid(best.cells);
     if (!best) return null;
+    // Hai cách đặt lưới gần ngang điểm: chưa chắc thì chờ khung hình sau.
+    var mine = rivals.filter(function (r) { return r.score === best.score; })[0];
+    if (rivals.some(function (r) {
+      return best.score - r.score < 0.4 && Math.hypot(r.x - mine.x, r.y - mine.y) > best.a * 0.6;
+    })) return null;
     if (!fit) { // các nhãn thẳng hàng: suy ra trục còn lại từ góc vuông
       var e0 = best.cells[0], bu = best.u, bv = [-bu[1], bu[0]];
       fit = { u: bu, v: bv, o: [e0.b.x - e0.c * bu[0] - e0.r * bv[0], e0.b.y - e0.c * bu[1] - e0.r * bv[1]] };
