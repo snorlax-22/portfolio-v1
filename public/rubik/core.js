@@ -197,17 +197,73 @@
     return move[1] === '2' ? move : move[1] === "'" ? move[0] : move + "'";
   }
 
-  // So mặt trước đang thấy với một trạng thái mong đợi. Các ô phân biệt
-  // hai trạng thái phải khớp hết; tổng cộng cho phép sai tối đa 1 ô.
+  // So mặt đang thấy với một trạng thái mong đợi ('?' là ô bị che). Mọi ô phân biệt
+  // hai trạng thái mà thấy được phải khớp, và phải thấy ít nhất 2 ô như vậy.
   function matches(seen, target, other) {
-    var wrong = 0, differs = false;
+    var wrong = 0, keys = 0, keysSeen = 0;
     for (var i = 0; i < 9; i++) {
       if (i === 4) continue;
       var key = target[i] !== other[i];
-      differs = differs || key;
+      if (key) keys++;
+      if (seen[i] === '?') continue;
+      if (key) keysSeen++;
       if (seen[i] !== target[i]) { if (key) return false; wrong++; }
     }
-    return differs && wrong <= 1;
+    return keysSeen >= Math.min(2, Math.max(1, keys)) && wrong <= 1;
+  }
+
+  function mismatch(seen, target) {
+    var n = 0;
+    for (var i = 0; i < 9; i++) if (i !== 4 && seen[i] !== '?' && seen[i] !== target[i]) n++;
+    return n;
+  }
+
+  function faceOf(str, f) { var i = FACES.indexOf(f) * 9; return str.slice(i, i + 9); }
+
+  // Mọi trạng thái có thể tới sau tối đa `depth` nước xoay nhầm, kèm chuỗi ngắn nhất.
+  function mistakes(str, depth, Cube) {
+    var known = {}, layer = [{ str: str, path: [] }], all = [];
+    known[str] = true;
+    for (var d = 0; d < depth; d++) {
+      var next = [];
+      layer.forEach(function (n) {
+        FACES.forEach(function (f) {
+          if (n.path.length && n.path[n.path.length - 1][0] === f) return;
+          var c = Cube.fromString(n.str);
+          ['', '2', "'"].forEach(function (s) {
+            c.move(f);
+            var t = c.asString();
+            if (known[t]) return;
+            known[t] = true;
+            next.push({ str: t, path: n.path.concat(f + s) });
+          });
+        });
+      });
+      all = all.concat(next); layer = next;
+    }
+    return all;
+  }
+
+  // seen: {F: '9 ký tự', R: ...}. Trả về {found} nếu chỉ còn một khả năng,
+  // {found: null, left: số khả năng} nếu cần xem thêm mặt khác.
+  function diagnose(seen, candidates) {
+    var ranked = candidates.map(function (c) {
+      var worst = 0, total = 0;
+      Object.keys(seen).forEach(function (f) {
+        var m = mismatch(seen[f], faceOf(c.str, f));
+        worst = Math.max(worst, m); total += m;
+      });
+      return { c: c, worst: worst, total: total };
+    }).filter(function (r) { return r.worst <= 1; }).sort(function (a, b) { return a.total - b.total; });
+    if (!ranked.length) return { found: null, left: 0 };
+    var sure = ranked.length === 1 || ranked[1].total >= ranked[0].total + 2;
+    return { found: sure ? ranked[0].c : null, left: ranked.length };
+  }
+
+  // Số góc phần tư còn thiếu để từ nước đã xoay `done` thành nước `want` (cùng một mặt).
+  function remaining(done, want) {
+    var n = function (m) { return m[1] === '2' ? 2 : m[1] ? 3 : 1; };
+    return want[0] + ['', '', '2', "'"][(n(want) - n(done) + 4) % 4];
   }
 
   /* Tìm mặt cube trong khung hình RGBA:
@@ -223,7 +279,7 @@
 
   function findStickers(data, w, h) {
     var seen = new Uint8Array(w * h), stack = new Int32Array(w * h), out = [];
-    var least = Math.min(w, h), minSide = least * 0.04, maxSide = least * 0.3;
+    var least = Math.min(w, h), minSide = least * 0.03, maxSide = least * 0.3;
     for (var start = 0; start < w * h; start++) {
       if (seen[start]) continue;
       var q = start * 4;
@@ -319,13 +375,14 @@
     return count ? cost / count : 0;
   }
 
-  // expected: các mặt có thể đang thấy khi hướng dẫn xoay. Nhờ biết trước ô nào
-  // trắng, vẫn định vị được khi cả một hàng hoặc cột không có nhãn màu.
+  // expected: các mặt có thể đang thấy khi hướng dẫn xoay. Nhờ biết trước màu,
+  // vẫn định vị được khi thiếu hàng/cột hoặc bị ngón tay che vài ô (ô che là null).
   // centre: màu tâm đang cần, dùng để chọn khi có nhiều cách đặt lưới.
-  function locate(data, w, h, expected, centre) {
-    var defaults = defaultRefs(), rivals = [];
+  function locate(data, w, h, expected, centre, refs) {
+    var defaults = refs || defaultRefs(), rivals = [];
     var blobs = findStickers(data, w, h), best = null;
     if (blobs.length > 80) blobs = blobs.sort(function (a, b) { return b.a - a.a; }).slice(0, 80);
+    blobs.forEach(function (b) { b.face = nearest(toLab(b.rgb), defaults); });
     blobs.forEach(function (p) {
       blobs.forEach(function (q) {
         var ux = q.x - p.x, uy = q.y - p.y, len = Math.hypot(ux, uy), a = (p.a + q.a) / 2;
@@ -349,10 +406,10 @@
           var spans = [c0, c0 + 2].every(function (v) { return inside.some(function (e) { return e.c === v; }); }) &&
             [r0, r0 + 2].every(function (v) { return inside.some(function (e) { return e.r === v; }); });
           var known = (expected || []).some(function (face) {
-            var coloured = 9 - (face.split('B').length - 1), hits = inside.filter(function (e) {
-              return face[(e.r - r0) * 3 + e.c - c0] !== 'B';
-            }).length;
-            return hits === inside.length && hits === coloured;
+            var coloured = 9 - (face.split('B').length - 1);
+            return (inside.length === coloured || inside.length >= 4) && inside.every(function (e) {
+              return face[(e.r - r0) * 3 + e.c - c0] === e.b.face;
+            });
           });
           if (inside.length < 3) continue;
           var blank = 0;
@@ -363,11 +420,11 @@
           var err = inside.reduce(function (s, e) { return s + e.e; }, 0) / inside.length;
           var score = inside.length - err * 3 + (known ? 2 : 0) - blank * 3;
           var mid = inside.filter(function (e) { return e.c === c0 + 1 && e.r === r0 + 1; })[0];
-          if (centre && (mid ? nearest(toLab(mid.b.rgb), defaults) : 'B') === centre) score += 1;
+          if (centre && (mid ? mid.b.face : 'B') === centre) score += 1;
           var place = inside[0].b, gx = c0 + 1 - inside[0].c, gy = r0 + 1 - inside[0].r;
           rivals.push({ score: score, x: place.x + gx * ux - gy * uy, y: place.y + gx * uy + gy * ux });
           if (!best || score > best.score) {
-            best = { score: score, a: a, u: [ux, uy], cells: inside.map(function (e) { return { c: e.c - c0 - 1, r: e.r - r0 - 1, b: e.b }; }) };
+            best = { score: score, a: a, known: known, u: [ux, uy], cells: inside.map(function (e) { return { c: e.c - c0 - 1, r: e.r - r0 - 1, b: e.b }; }) };
           }
         }
       });
@@ -390,8 +447,11 @@
       var cx = fit.o[0] + (i % 3 - 1) * fit.u[0] + (Math.floor(i / 3) - 1) * fit.v[0];
       var cy = fit.o[1] + (i % 3 - 1) * fit.u[1] + (Math.floor(i / 3) - 1) * fit.v[1];
       var rgb = patch(data, w, h, cx, cy, best.a * 0.25);
-      if (!rgb) return null;
-      if (i !== 4 && (vivid(rgb[0], rgb[1], rgb[2]) || Math.max(rgb[0], rgb[1], rgb[2]) < 70)) return null;
+      if (!rgb) { if (best.known) continue; return null; }
+      if (i !== 4 && (vivid(rgb[0], rgb[1], rgb[2]) || Math.max(rgb[0], rgb[1], rgb[2]) < 70)) {
+        if (best.known) continue;
+        return null;
+      }
       cells[i] = rgb;
     }
     return { o: fit.o, u: fit.u, v: fit.v, cells: cells, whiteCentre: !best.cells.some(function (e) { return !e.c && !e.r; }) };
@@ -411,7 +471,9 @@
   var api = {
     locate: locate, patch: patch, FACES: FACES, COLORS: COLORS, toLab: toLab, nearest: nearest, defaultRefs: defaultRefs,
     learnRefs: learnRefs, classify: classify, join: join, validate: validate, rotate: rotate,
-    repairRotation: repairRotation, describe: describe, inverse: inverse, matches: matches
+    repairRotation: repairRotation, describe: describe, inverse: inverse, matches: matches,
+    mismatch: mismatch,
+    faceOf: faceOf, mistakes: mistakes, diagnose: diagnose, remaining: remaining
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RubikCore = api;
